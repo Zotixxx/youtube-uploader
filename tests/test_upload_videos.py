@@ -1,5 +1,6 @@
 import argparse
 import csv
+import os
 import subprocess
 import sys
 import tempfile
@@ -86,7 +87,7 @@ class UploadRequestTests(unittest.TestCase):
             job = upload_videos.Job(path.name, path, "A clip")
             args = argparse.Namespace(
                 privacy_status="public",
-                description="Description",
+                description="",
                 tags=["general"],
                 category_id="22",
             )
@@ -104,7 +105,41 @@ class UploadRequestTests(unittest.TestCase):
                 "2026-12-05T10:00:00+00:00",
             )
             self.assertEqual(request["body"]["snippet"]["title"], "A clip")
+            self.assertEqual(request["body"]["snippet"]["description"], "")
             self.assertEqual(request["media_body"].mimetype(), "video/mp4")
+
+
+class ClientSecretsTests(unittest.TestCase):
+    def test_prompts_once_then_reuses_saved_environment_setting(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            secrets_file = Path(temporary) / "client secret.json"
+            secrets_file.write_text("{}", encoding="utf-8")
+            env_file = Path(temporary) / ".env"
+
+            with (
+                patch.object(upload_videos, "ENV_FILE", env_file),
+                patch.dict(os.environ, {}, clear=True),
+                patch("builtins.input", return_value=str(secrets_file)) as prompt,
+            ):
+                resolved = upload_videos.resolve_client_secrets(None)
+                self.assertEqual(resolved, secrets_file.resolve())
+                prompt.assert_called_once()
+
+                os.environ.pop(upload_videos.CLIENT_SECRETS_ENV)
+                with patch("builtins.input") as second_prompt:
+                    reused = upload_videos.resolve_client_secrets(None)
+
+                self.assertEqual(reused, secrets_file.resolve())
+                second_prompt.assert_not_called()
+
+    def test_explicit_client_secrets_path_skips_prompt(self):
+        secrets_file = Path("client_secret.json")
+
+        with patch("builtins.input") as prompt:
+            resolved = upload_videos.resolve_client_secrets(secrets_file)
+
+        self.assertEqual(resolved, secrets_file)
+        prompt.assert_not_called()
 
 
 class SchedulingTests(unittest.TestCase):

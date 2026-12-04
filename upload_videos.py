@@ -13,6 +13,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 SUPPORTED_EXTENSIONS = {".avi", ".m4v", ".mkv", ".mov", ".mp4", ".webm"}
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 LOG_FIELDS = ["filename", "title", "status", "video_id", "publish_at", "error"]
+CLIENT_SECRETS_ENV = "YOUTUBE_CLIENT_SECRETS"
+ENV_FILE = Path(__file__).with_name(".env")
 
 
 @dataclass(frozen=True)
@@ -140,6 +142,46 @@ def plan_publish_times(
     return planned
 
 
+def resolve_client_secrets(client_secrets: Path | None) -> Path:
+    if client_secrets is not None:
+        return client_secrets.expanduser()
+
+    try:
+        from dotenv import load_dotenv, set_key
+    except ImportError as error:
+        raise RuntimeError(
+            "python-dotenv is missing. Install requirements.txt first."
+        ) from error
+
+    load_dotenv(dotenv_path=ENV_FILE)
+    configured_path = os.environ.get(CLIENT_SECRETS_ENV)
+    if configured_path:
+        return Path(configured_path).expanduser()
+
+    try:
+        entered_path = input("Path to Google OAuth client-secrets JSON: ").strip()
+    except EOFError as error:
+        raise RuntimeError(
+            f"Set {CLIENT_SECRETS_ENV} or run interactively to configure OAuth."
+        ) from error
+    if (
+        len(entered_path) >= 2
+        and entered_path[0] == entered_path[-1]
+        and entered_path[0] in "\"'"
+    ):
+        entered_path = entered_path[1:-1]
+    if not entered_path:
+        raise RuntimeError("OAuth client-secrets path cannot be empty.")
+
+    resolved_path = Path(entered_path).expanduser().resolve()
+    if not resolved_path.is_file():
+        raise FileNotFoundError(f"OAuth client secrets file not found: {resolved_path}")
+
+    set_key(str(ENV_FILE), CLIENT_SECRETS_ENV, str(resolved_path))
+    os.environ[CLIENT_SECRETS_ENV] = str(resolved_path)
+    return resolved_path
+
+
 def authenticate(client_secrets: Path, token_file: Path):
     try:
         from google.auth.transport.requests import Request
@@ -211,8 +253,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--client-secrets",
         type=Path,
-        default=Path("client_secret.json"),
-        help="Path to the Google OAuth client-secrets JSON (never commit this file)",
+        default=None,
+        help=(
+            "Path to Google OAuth client-secrets JSON; when omitted, read "
+            f"{CLIENT_SECRETS_ENV} or prompt and save it to .env"
+        ),
     )
     parser.add_argument(
         "--token-file",
@@ -340,7 +385,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         from googleapiclient.discovery import build
 
-        credentials = authenticate(args.client_secrets, args.token_file)
+        client_secrets = resolve_client_secrets(args.client_secrets)
+        credentials = authenticate(client_secrets, args.token_file)
         youtube = build("youtube", "v3", credentials=credentials)
     except (FileNotFoundError, RuntimeError, OSError, ValueError) as error:
         print(f"Authentication/setup failed: {error}", file=sys.stderr)

@@ -19,7 +19,7 @@ py -m venv .venv
 python -m pip install -r requirements.txt
 ```
 
-Place the downloaded OAuth client JSON somewhere local and private. The first real upload opens a browser for consent; the resulting token is saved locally and refreshed when possible. The uploader requests only the YouTube upload scope. Never commit the OAuth JSON, token JSON, or upload log.
+Place the downloaded OAuth client JSON somewhere local and private. On the first real upload, the uploader prompts for its path when `--client-secrets` and `YOUTUBE_CLIENT_SECRETS` are not set, then saves that path in the ignored `.env` file for later runs. You can also set `YOUTUBE_CLIENT_SECRETS` in the process environment or provide `--client-secrets PATH` for a one-run override. The first authorization opens a browser for consent; the resulting OAuth token is saved locally and refreshed when possible. Uploads require OAuth credentials; an API key alone cannot authorize them. The uploader requests only the YouTube upload scope. Never commit the OAuth JSON, token JSON, or upload log.
 
 ## File discovery and titles
 
@@ -30,7 +30,7 @@ The uploader checks only the selected folder (not subfolders) and supports `.avi
 | Argument | Default | Description |
 | --- | --- | --- |
 | `--folder PATH` | Required | Folder containing videos to upload. |
-| `--client-secrets PATH` | `client_secret.json` | Google OAuth Desktop app JSON. Keep it outside version control. |
+| `--client-secrets PATH` | Prompt / `YOUTUBE_CLIENT_SECRETS` | Google OAuth Desktop app JSON. Omit to use the saved path or configure it on first run. |
 | `--token-file PATH` | `token.json` | Local OAuth token path. Created or refreshed by the uploader. |
 | `--log-file PATH` | `upload_log.csv` | CSV upload history; successful filenames are skipped on later runs. |
 | `--limit N` | No limit | Process at most N pending videos. Must be positive when supplied. |
